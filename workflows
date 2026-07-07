@@ -1,0 +1,990 @@
+{
+  "name": "Chiro Clinic - AI Lead Intake to CRM + Instant Follow-up",
+  "nodes": [
+    {
+      "parameters": {
+        "httpMethod": "POST",
+        "path": "chiro-new-lead",
+        "responseMode": "responseNode",
+        "options": {}
+      },
+      "id": "e00eb57b-723c-44ef-ab46-591684128551",
+      "name": "New Lead Webhook",
+      "type": "n8n-nodes-base.webhook",
+      "typeVersion": 2,
+      "position": [
+        736,
+        1072
+      ],
+      "webhookId": "chiro-new-lead"
+    },
+    {
+      "parameters": {
+        "assignments": {
+          "assignments": [
+            {
+              "id": "a1",
+              "name": "name",
+              "type": "string",
+              "value": "={{ $json.body.data.fields.find(f => f.label.toLowerCase().includes('full name'))?.value || '' }}"
+            },
+            {
+              "id": "a2",
+              "name": "email",
+              "type": "string",
+              "value": "={{ $json.body.data.fields.find(f => f.label.toLowerCase().includes('email'))?.value || '' }}"
+            },
+            {
+              "id": "a3",
+              "name": "phone",
+              "type": "string",
+              "value": "={{ $json.body.data.fields.find(f => f.label.toLowerCase().includes('phone'))?.value || '' }}"
+            },
+            {
+              "id": "a4",
+              "name": "message",
+              "type": "string",
+              "value": "={{ $json.body.data.fields.find(f => f.label.toLowerCase().includes(\"what's going on\") || f.label.toLowerCase().includes('reason for visiting'))?.value || '' }}"
+            },
+            {
+              "id": "a5",
+              "name": "source",
+              "type": "string",
+              "value": "={{ (() => { const f = $json.body.data.fields.find(x => x.label.toLowerCase().includes('hear about us')); if (!f) return 'unknown'; const ids = Array.isArray(f.value) ? f.value : [f.value]; return ids.map(id => (f.options || []).find(o => o.id === id)?.text || id).join(', '); })() }}"
+            },
+            {
+              "id": "a6",
+              "name": "patient_type",
+              "type": "string",
+              "value": "={{ (() => { const f = $json.body.data.fields.find(x => x.label.toLowerCase().includes('new or existing')); if (!f) return ''; const ids = Array.isArray(f.value) ? f.value : [f.value]; return ids.map(id => (f.options || []).find(o => o.id === id)?.text || id).join(', '); })() }}"
+            },
+            {
+              "id": "a7",
+              "name": "pain_severity",
+              "type": "string",
+              "value": "={{ (() => { const f = $json.body.data.fields.find(x => x.label.toLowerCase().includes('scale of mild')); if (!f) return ''; const ids = Array.isArray(f.value) ? f.value : [f.value]; return ids.map(id => (f.options || []).find(o => o.id === id)?.text || id).join(', '); })() }}"
+            },
+            {
+              "id": "a8",
+              "name": "consent_sms",
+              "type": "boolean",
+              "value": "={{ $json.body.data.fields.some(f => f.label.toLowerCase().includes('consent') && (f.value === true || (Array.isArray(f.value) && f.value.length > 0))) }}"
+            },
+            {
+              "id": "a9",
+              "name": "received_at",
+              "type": "string",
+              "value": "={{ $json.body.createdAt || $now.toISO() }}"
+            }
+          ]
+        },
+        "options": {}
+      },
+      "id": "c954da39-e60e-44b5-99b8-ce43cd70a7eb",
+      "name": "Normalize Lead Data",
+      "type": "n8n-nodes-base.set",
+      "typeVersion": 3.4,
+      "position": [
+        976,
+        1072
+      ]
+    },
+    {
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "loose",
+            "version": 1
+          },
+          "conditions": [
+            {
+              "id": "c1",
+              "leftValue": "={{ $json.name }}",
+              "rightValue": "",
+              "operator": {
+                "type": "string",
+                "operation": "notEmpty"
+              }
+            },
+            {
+              "id": "c2",
+              "leftValue": "={{ $json.message }}",
+              "rightValue": "",
+              "operator": {
+                "type": "string",
+                "operation": "notEmpty"
+              }
+            },
+            {
+              "id": "c3",
+              "leftValue": "={{ $json.email || $json.phone }}",
+              "rightValue": "",
+              "operator": {
+                "type": "string",
+                "operation": "notEmpty"
+              }
+            }
+          ],
+          "combinator": "and"
+        },
+        "options": {}
+      },
+      "id": "162517aa-e631-4369-a016-2b4302c8f7b8",
+      "name": "Validate Required Fields",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2.2,
+      "position": [
+        1216,
+        1072
+      ]
+    },
+    {
+      "parameters": {
+        "respondWith": "json",
+        "responseBody": "={{ { \"status\": \"error\", \"message\": \"Missing required fields: name, message, and at least one of email/phone.\" } }}",
+        "options": {
+          "responseCode": 400
+        }
+      },
+      "id": "2e77bf2f-3de3-4a12-82a9-6f84c4a28cd6",
+      "name": "Respond - Missing Info",
+      "type": "n8n-nodes-base.respondToWebhook",
+      "typeVersion": 1.1,
+      "position": [
+        1456,
+        1264
+      ]
+    },
+    {
+      "parameters": {
+        "modelId": {
+          "__rl": true,
+          "mode": "list",
+          "value": "gpt-4o-mini"
+        },
+        "messages": {
+          "values": [
+            {
+              "content": "You are a triage assistant for a chiropractic clinic's website intake form. Classify the lead's message and respond with ONLY valid JSON, no markdown, no commentary, in this exact shape:\n{\"category\": \"New Patient Inquiry\" | \"Existing Patient\" | \"Emergency/Pain\" | \"Billing/Insurance\" | \"Price Question\" | \"Spam\", \"urgency\": \"High\" | \"Medium\" | \"Low\", \"summary\": \"one sentence summary of what they need\"}\n\nRules: Use \"Emergency/Pain\" + \"High\" urgency for acute pain, injury, or anything suggesting they need care very soon. Use \"Spam\" for nonsense, ads, or clearly automated junk. Existing patient questions about appointments/rescheduling are \"Medium\" urgency unless they mention pain.",
+              "role": "system"
+            },
+            {
+              "content": "=Name: {{ $json.name }}\nPatient type: {{ $json.patient_type }}\nSelf-reported pain level: {{ $json.pain_severity }}\nSource: {{ $json.source }}\nMessage: {{ $json.message }}"
+            }
+          ]
+        },
+        "options": {}
+      },
+      "id": "65a7155d-16c4-4cdf-989d-44e0f8fa4ad9",
+      "name": "AI Classify Lead",
+      "type": "@n8n/n8n-nodes-langchain.openAi",
+      "typeVersion": 1.3,
+      "position": [
+        1456,
+        976
+      ],
+      "credentials": {
+        "openAiApi": {
+          "id": "MtSrke5O5PsQkb8Z",
+          "name": "n8n free OpenAI API credits"
+        }
+      },
+      "continueOnFail": true
+    },
+    {
+      "parameters": {
+        "jsCode": "let category = 'Needs Manual Review';\nlet urgency = 'Medium';\nlet summary = 'Could not auto-classify - please review manually.';\n\ntry {\n  const raw = $input.first().json.message?.content || $input.first().json.content || $input.first().json.text || $input.first().json;\n  const text = typeof raw === 'string' ? raw : JSON.stringify(raw);\n  const parsed = JSON.parse(text);\n  if (parsed.category) category = parsed.category;\n  if (parsed.urgency) urgency = parsed.urgency;\n  if (parsed.summary) summary = parsed.summary;\n} catch (e) {\n  // AI call failed or returned bad JSON - fall back to safe defaults above\n  // so the lead is never silently dropped.\n}\n\nconst lead = $('Normalize Lead Data').first().json;\n\nreturn [{\n  json: {\n    ...lead,\n    category,\n    urgency,\n    summary\n  }\n}];"
+      },
+      "id": "4c1888eb-131a-4ea2-8166-652ec333526f",
+      "name": "Parse AI Response",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        1760,
+        976
+      ]
+    },
+    {
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "strict",
+            "version": 2
+          },
+          "conditions": [
+            {
+              "id": "s1",
+              "leftValue": "={{ $json.category }}",
+              "rightValue": "Spam",
+              "operator": {
+                "type": "string",
+                "operation": "equals"
+              }
+            }
+          ],
+          "combinator": "and"
+        },
+        "options": {}
+      },
+      "id": "82b37252-4256-4232-b7c0-a49a1e9be615",
+      "name": "Is Spam",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2.2,
+      "position": [
+        1936,
+        976
+      ]
+    },
+    {
+      "parameters": {
+        "respondWith": "json",
+        "responseBody": "={{ { \"status\": \"received\" } }}",
+        "options": {}
+      },
+      "id": "86060c1e-37b7-40c7-a78c-0a6cbe699d94",
+      "name": "Respond - Spam Ack",
+      "type": "n8n-nodes-base.respondToWebhook",
+      "typeVersion": 1.1,
+      "position": [
+        2176,
+        1152
+      ]
+    },
+    {
+      "parameters": {
+        "operation": "upsert",
+        "base": {
+          "__rl": true,
+          "value": "appkYnYaiHImMH30o",
+          "mode": "list",
+          "cachedResultName": "Avensa CRM",
+          "cachedResultUrl": "https://airtable.com/appkYnYaiHImMH30o"
+        },
+        "table": {
+          "__rl": true,
+          "value": "tbl5UYgNu4EpTxS03",
+          "mode": "list",
+          "cachedResultName": "Leads",
+          "cachedResultUrl": "https://airtable.com/appkYnYaiHImMH30o/tbl5UYgNu4EpTxS03"
+        },
+        "columns": {
+          "mappingMode": "defineBelow",
+          "value": {
+            "ConsentSMS": true,
+            "Name": "={{ $json.name }}",
+            "Email": "={{ $json.email }}",
+            "Phone": "={{ $json.phone }}",
+            "Message": "={{ $json.message }}",
+            "Source": "={{ $json.source }}",
+            "PatientType": "={{ $json.patient_type }}",
+            "PainSeverity": "={{ $json.pain_severity }}",
+            "Category": "={{ $json.category }}",
+            "Urgency": "={{ $json.urgency }}",
+            "Summary": "={{ $json.summary }}",
+            "FollowUpStatus": "New"
+          },
+          "matchingColumns": [
+            "Email"
+          ],
+          "schema": [
+            {
+              "id": "id",
+              "displayName": "id",
+              "required": false,
+              "defaultMatch": true,
+              "display": true,
+              "type": "string",
+              "readOnly": true,
+              "removed": false
+            },
+            {
+              "id": "Name",
+              "displayName": "Name",
+              "required": false,
+              "defaultMatch": false,
+              "canBeUsedToMatch": true,
+              "display": true,
+              "type": "string",
+              "readOnly": false,
+              "removed": false
+            },
+            {
+              "id": "Email",
+              "displayName": "Email",
+              "required": false,
+              "defaultMatch": false,
+              "canBeUsedToMatch": true,
+              "display": true,
+              "type": "string",
+              "readOnly": false,
+              "removed": false
+            },
+            {
+              "id": "Phone",
+              "displayName": "Phone",
+              "required": false,
+              "defaultMatch": false,
+              "canBeUsedToMatch": true,
+              "display": true,
+              "type": "string",
+              "readOnly": false,
+              "removed": false
+            },
+            {
+              "id": "Message",
+              "displayName": "Message",
+              "required": false,
+              "defaultMatch": false,
+              "canBeUsedToMatch": true,
+              "display": true,
+              "type": "string",
+              "readOnly": false,
+              "removed": false
+            },
+            {
+              "id": "Source",
+              "displayName": "Source",
+              "required": false,
+              "defaultMatch": false,
+              "canBeUsedToMatch": true,
+              "display": true,
+              "type": "options",
+              "options": [
+                {
+                  "name": "Google Search",
+                  "value": "Google Search"
+                },
+                {
+                  "name": "Facebook/Instagram",
+                  "value": "Facebook/Instagram"
+                },
+                {
+                  "name": "Referral from a friend",
+                  "value": "Referral from a friend"
+                },
+                {
+                  "name": "Referral from a doctor",
+                  "value": "Referral from a doctor"
+                },
+                {
+                  "name": "Other",
+                  "value": "Other"
+                },
+                {
+                  "name": "Website",
+                  "value": "Website"
+                },
+                {
+                  "name": "Referral",
+                  "value": "Referral"
+                },
+                {
+                  "name": "Google Ads",
+                  "value": "Google Ads"
+                },
+                {
+                  "name": "Social Media",
+                  "value": "Social Media"
+                }
+              ],
+              "readOnly": false,
+              "removed": false
+            },
+            {
+              "id": "PatientType",
+              "displayName": "PatientType",
+              "required": false,
+              "defaultMatch": false,
+              "canBeUsedToMatch": true,
+              "display": true,
+              "type": "options",
+              "options": [
+                {
+                  "name": "New Patient",
+                  "value": "New Patient"
+                },
+                {
+                  "name": "Existing Patient",
+                  "value": "Existing Patient"
+                },
+                {
+                  "name": "New",
+                  "value": "New"
+                },
+                {
+                  "name": "Returning",
+                  "value": "Returning"
+                }
+              ],
+              "readOnly": false,
+              "removed": false
+            },
+            {
+              "id": "PainSeverity",
+              "displayName": "PainSeverity",
+              "required": false,
+              "defaultMatch": false,
+              "canBeUsedToMatch": true,
+              "display": true,
+              "type": "options",
+              "options": [
+                {
+                  "name": "Mild/Manageable",
+                  "value": "Mild/Manageable"
+                },
+                {
+                  "name": "Moderate/Uncomfortable",
+                  "value": "Moderate/Uncomfortable"
+                },
+                {
+                  "name": "Severe/Urgent",
+                  "value": "Severe/Urgent"
+                },
+                {
+                  "name": "Moderate",
+                  "value": "Moderate"
+                },
+                {
+                  "name": "Mild",
+                  "value": "Mild"
+                },
+                {
+                  "name": "Severe",
+                  "value": "Severe"
+                }
+              ],
+              "readOnly": false,
+              "removed": false
+            },
+            {
+              "id": "Category",
+              "displayName": "Category",
+              "required": false,
+              "defaultMatch": false,
+              "canBeUsedToMatch": true,
+              "display": true,
+              "type": "options",
+              "options": [
+                {
+                  "name": "New Patient Inquiry",
+                  "value": "New Patient Inquiry"
+                },
+                {
+                  "name": "Existing Patient",
+                  "value": "Existing Patient"
+                },
+                {
+                  "name": "Emergency/Pain",
+                  "value": "Emergency/Pain"
+                },
+                {
+                  "name": "Billing/Insurance",
+                  "value": "Billing/Insurance"
+                },
+                {
+                  "name": "Price Question",
+                  "value": "Price Question"
+                },
+                {
+                  "name": "Spam",
+                  "value": "Spam"
+                },
+                {
+                  "name": "Needs Manual Review",
+                  "value": "Needs Manual Review"
+                },
+                {
+                  "name": "Orthopedic",
+                  "value": "Orthopedic"
+                },
+                {
+                  "name": "Neurology",
+                  "value": "Neurology"
+                }
+              ],
+              "readOnly": false,
+              "removed": false
+            },
+            {
+              "id": "Urgency",
+              "displayName": "Urgency",
+              "required": false,
+              "defaultMatch": false,
+              "canBeUsedToMatch": true,
+              "display": true,
+              "type": "options",
+              "options": [
+                {
+                  "name": "High",
+                  "value": "High"
+                },
+                {
+                  "name": "Medium",
+                  "value": "Medium"
+                },
+                {
+                  "name": "Low",
+                  "value": "Low"
+                }
+              ],
+              "readOnly": false,
+              "removed": false
+            },
+            {
+              "id": "Summary",
+              "displayName": "Summary",
+              "required": false,
+              "defaultMatch": false,
+              "canBeUsedToMatch": true,
+              "display": true,
+              "type": "string",
+              "readOnly": false,
+              "removed": false
+            },
+            {
+              "id": "ConsentSMS",
+              "displayName": "ConsentSMS",
+              "required": false,
+              "defaultMatch": false,
+              "canBeUsedToMatch": true,
+              "display": true,
+              "type": "boolean",
+              "readOnly": false,
+              "removed": false
+            },
+            {
+              "id": "FollowUpStatus",
+              "displayName": "FollowUpStatus",
+              "required": false,
+              "defaultMatch": false,
+              "canBeUsedToMatch": true,
+              "display": true,
+              "type": "options",
+              "options": [
+                {
+                  "name": "Auto-followed up",
+                  "value": "Auto-followed up"
+                },
+                {
+                  "name": "Manual - No Email",
+                  "value": "Manual - No Email"
+                },
+                {
+                  "name": "Contacted",
+                  "value": "Contacted"
+                },
+                {
+                  "name": "Booked",
+                  "value": "Booked"
+                },
+                {
+                  "name": "Closed/Lost",
+                  "value": "Closed/Lost"
+                },
+                {
+                  "name": "New",
+                  "value": "New"
+                },
+                {
+                  "name": "Follow-up Needed",
+                  "value": "Follow-up Needed"
+                }
+              ],
+              "readOnly": false,
+              "removed": false
+            },
+            {
+              "id": "Timestamp",
+              "displayName": "Timestamp",
+              "required": false,
+              "defaultMatch": false,
+              "canBeUsedToMatch": true,
+              "display": true,
+              "type": "dateTime",
+              "readOnly": false,
+              "removed": false
+            }
+          ],
+          "attemptToConvertTypes": false,
+          "convertFieldsToString": false
+        },
+        "options": {}
+      },
+      "id": "59855e14-20f1-43ff-bc2d-81cfae3dbe73",
+      "name": "Upsert Lead in CRM",
+      "type": "n8n-nodes-base.airtable",
+      "typeVersion": 2.1,
+      "position": [
+        2176,
+        896
+      ],
+      "credentials": {
+        "airtableTokenApi": {
+          "id": "Bhgpo9RgOFIdWnPr",
+          "name": "Avensa-demo"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "rules": {
+          "values": [
+            {
+              "conditions": {
+                "options": {
+                  "caseSensitive": true,
+                  "leftValue": "",
+                  "typeValidation": "strict",
+                  "version": 1
+                },
+                "conditions": [
+                  {
+                    "leftValue": "={{ $json.fields.Urgency }}",
+                    "rightValue": "High",
+                    "operator": {
+                      "type": "string",
+                      "operation": "equals"
+                    },
+                    "id": "9c986b63-8365-4907-880e-19deb061274b"
+                  }
+                ],
+                "combinator": "and"
+              }
+            },
+            {
+              "conditions": {
+                "options": {
+                  "caseSensitive": true,
+                  "leftValue": "",
+                  "typeValidation": "strict",
+                  "version": 1
+                },
+                "conditions": [
+                  {
+                    "leftValue": "={{ $json.fields.Urgency }}",
+                    "rightValue": "Medium",
+                    "operator": {
+                      "type": "string",
+                      "operation": "equals"
+                    },
+                    "id": "99667f68-e366-4690-83a8-3e77a36887ed"
+                  }
+                ],
+                "combinator": "and"
+              }
+            },
+            {
+              "conditions": {
+                "options": {
+                  "caseSensitive": true,
+                  "leftValue": "",
+                  "typeValidation": "strict",
+                  "version": 1
+                },
+                "conditions": [
+                  {
+                    "leftValue": "={{ $json.fields.Urgency }}",
+                    "rightValue": "Low",
+                    "operator": {
+                      "type": "string",
+                      "operation": "equals"
+                    },
+                    "id": "86ba80f3-1314-4663-8318-1afd387e26b3"
+                  }
+                ],
+                "combinator": "and"
+              }
+            }
+          ]
+        },
+        "options": {}
+      },
+      "id": "c075c521-7fc2-4f3a-bc2f-78faa7de9e5c",
+      "name": "Route by Urgency",
+      "type": "n8n-nodes-base.switch",
+      "typeVersion": 3,
+      "position": [
+        2416,
+        896
+      ]
+    },
+    {
+      "parameters": {
+        "sendTo": "={{ $json.email }}",
+        "subject": "We got your message - please call us right away",
+        "message": "=Hi {{ $json.name }},<br><br>Thanks for reaching out to [Clinic Name]. Based on what you shared, we'd like to get you in as soon as possible.<br><br><b>Please call us now at [Clinic Phone Number]</b> so we can find you the next available appointment today.<br><br>If this is a medical emergency, please call 911 or go to your nearest ER.<br><br>- [Clinic Name] Team",
+        "options": {}
+      },
+      "id": "303e109b-1cba-4dd7-8551-ef15d998f91a",
+      "name": "Send Email - Urgent Care Instructions",
+      "type": "n8n-nodes-base.gmail",
+      "typeVersion": 2.1,
+      "position": [
+        2656,
+        752
+      ],
+      "webhookId": "4f2d79a5-1d0c-431b-8ec2-a4f971bc8bf2",
+      "credentials": {
+        "gmailOAuth2": {
+          "id": "m9hVrTMwiBTTpcSC",
+          "name": "Avensa-demo"
+        }
+      },
+      "continueOnFail": true
+    },
+    {
+      "parameters": {
+        "authentication": "oAuth2",
+        "select": "channel",
+        "channelId": {
+          "__rl": true,
+          "value": "C0BFH4QH6LV",
+          "mode": "list",
+          "cachedResultName": "all-avensa"
+        },
+        "text": "=🚨 URGENT lead - needs a callback ASAP\nName: {{ $json.name }}\nPhone: {{ $json.phone }}\nEmail: {{ $json.email }}\nSummary: {{ $json.summary }}",
+        "otherOptions": {}
+      },
+      "id": "c82c8f01-df68-495e-b71a-01002e22e41e",
+      "name": "Alert Staff - Urgent",
+      "type": "n8n-nodes-base.slack",
+      "typeVersion": 2.2,
+      "position": [
+        2896,
+        752
+      ],
+      "webhookId": "8d60788b-990c-41c1-975e-a8857f2fa5bc",
+      "credentials": {
+        "slackOAuth2Api": {
+          "id": "I3PKGQME1r3TGclg",
+          "name": "Avensa"
+        }
+      },
+      "continueOnFail": true
+    },
+    {
+      "parameters": {
+        "respondWith": "json",
+        "responseBody": "={{ { \"status\": \"received\", \"urgency\": \"High\" } }}",
+        "options": {}
+      },
+      "id": "43bac54e-a189-406d-9749-fca2f73ecf95",
+      "name": "Respond - Urgent Handled",
+      "type": "n8n-nodes-base.respondToWebhook",
+      "typeVersion": 1.1,
+      "position": [
+        3136,
+        752
+      ]
+    },
+    {
+      "parameters": {
+        "sendTo": "={{ $json.fields.Email }}",
+        "subject": "=Thanks for reaching out to Prime Wellness",
+        "message": "=Hi {{ $json.fields.Name }},<br><br>Thanks for getting in touch! We received your message:<br><i>\"{{ $json.fields.Message }}\"</i><br><br>A member of our team will follow up with you shortly. In the meantime, feel free to book a time that works for you here: <a href=\"https://calendly.com/khezzia-co/discovery-call\">https://calendly.com/khezzia-co/discovery-call</a>.<br><br>Talk soon,<br>Prime Wellness Team",
+        "options": {}
+      },
+      "id": "9a27b988-66af-439c-960d-b793c0acf6bd",
+      "name": "Send Email - Standard Confirmation",
+      "type": "n8n-nodes-base.gmail",
+      "typeVersion": 2.1,
+      "position": [
+        2656,
+        1008
+      ],
+      "webhookId": "1bd0fb13-1283-484b-b02e-380c5a961455",
+      "credentials": {
+        "gmailOAuth2": {
+          "id": "m9hVrTMwiBTTpcSC",
+          "name": "Avensa-demo"
+        }
+      },
+      "continueOnFail": true
+    },
+    {
+      "parameters": {
+        "respondWith": "json",
+        "responseBody": "={{ { \"status\": \"received\", \"urgency\": $json.urgency } }}",
+        "options": {}
+      },
+      "id": "ba12527c-8a17-45ed-a465-7e87d9906740",
+      "name": "Respond - Standard Handled",
+      "type": "n8n-nodes-base.respondToWebhook",
+      "typeVersion": 1.1,
+      "position": [
+        2896,
+        1008
+      ]
+    }
+  ],
+  "pinData": {},
+  "connections": {
+    "New Lead Webhook": {
+      "main": [
+        [
+          {
+            "node": "Normalize Lead Data",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Normalize Lead Data": {
+      "main": [
+        [
+          {
+            "node": "Validate Required Fields",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Validate Required Fields": {
+      "main": [
+        [
+          {
+            "node": "AI Classify Lead",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Respond - Missing Info",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "AI Classify Lead": {
+      "main": [
+        [
+          {
+            "node": "Parse AI Response",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Parse AI Response": {
+      "main": [
+        [
+          {
+            "node": "Is Spam",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Is Spam": {
+      "main": [
+        [
+          {
+            "node": "Respond - Spam Ack",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Upsert Lead in CRM",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Upsert Lead in CRM": {
+      "main": [
+        [
+          {
+            "node": "Route by Urgency",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Route by Urgency": {
+      "main": [
+        [
+          {
+            "node": "Send Email - Urgent Care Instructions",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Send Email - Standard Confirmation",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Send Email - Standard Confirmation",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Send Email - Urgent Care Instructions": {
+      "main": [
+        [
+          {
+            "node": "Alert Staff - Urgent",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Alert Staff - Urgent": {
+      "main": [
+        [
+          {
+            "node": "Respond - Urgent Handled",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Send Email - Standard Confirmation": {
+      "main": [
+        [
+          {
+            "node": "Respond - Standard Handled",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "active": true,
+  "settings": {
+    "executionOrder": "v1",
+    "binaryMode": "separate",
+    "availableInMCP": false
+  },
+  "versionId": "f20a81af-5a9c-4191-ac3b-4f8f5518c938",
+  "meta": {
+    "templateCredsSetupCompleted": true,
+    "instanceId": "3822af08f6dca5f866d4ba7819a7997795b25be5a713f54c50f96fb2fa589f60"
+  },
+  "nodeGroups": [],
+  "id": "EIJ1IWHjMO3Blo6U",
+  "tags": []
+}
