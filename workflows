@@ -95,8 +95,8 @@
           "options": {
             "caseSensitive": true,
             "leftValue": "",
-            "typeValidation": "loose",
-            "version": 1
+            "typeValidation": "strict",
+            "version": 2
           },
           "conditions": [
             {
@@ -714,9 +714,9 @@
     },
     {
       "parameters": {
-        "sendTo": "={{ $json.email }}",
+        "sendTo": "={{ $json.fields.Email }}",
         "subject": "We got your message - please call us right away",
-        "message": "=Hi {{ $json.name }},<br><br>Thanks for reaching out to [Clinic Name]. Based on what you shared, we'd like to get you in as soon as possible.<br><br><b>Please call us now at [Clinic Phone Number]</b> so we can find you the next available appointment today.<br><br>If this is a medical emergency, please call 911 or go to your nearest ER.<br><br>- [Clinic Name] Team",
+        "message": "=Hi {{ $json.fields.Name }},<br><br>Thanks for reaching out to [Clinic Name]. Based on what you shared, we'd like to get you in as soon as possible.<br><br><b>Please call us now at [Clinic Phone Number]</b> so we can find you the next available appointment today.<br><br>If this is a medical emergency, please call 911 or go to your nearest ER.<br><br>- [Clinic Name] Team",
         "options": {}
       },
       "id": "303e109b-1cba-4dd7-8551-ef15d998f91a",
@@ -730,8 +730,8 @@
       "webhookId": "4f2d79a5-1d0c-431b-8ec2-a4f971bc8bf2",
       "credentials": {
         "gmailOAuth2": {
-          "id": "m9hVrTMwiBTTpcSC",
-          "name": "Avensa-demo"
+          "id": "F35V8irXCp2YkE9J",
+          "name": "Avensa Health"
         }
       },
       "continueOnFail": true
@@ -742,11 +742,11 @@
         "select": "channel",
         "channelId": {
           "__rl": true,
-          "value": "C0BFH4QH6LV",
+          "value": "C0BFZ6B3WNQ",
           "mode": "list",
-          "cachedResultName": "all-avensa"
+          "cachedResultName": "client-alerts"
         },
-        "text": "=🚨 URGENT lead - needs a callback ASAP\nName: {{ $json.name }}\nPhone: {{ $json.phone }}\nEmail: {{ $json.email }}\nSummary: {{ $json.summary }}",
+        "text": "=🚨 URGENT lead - needs a callback ASAP\nName: {{ $('New Lead Webhook').item.json.body.data.fields[0].value }}\nPhone: {{ $('New Lead Webhook').item.json.body.data.fields[2].value }}\nEmail: {{ $('New Lead Webhook').item.json.body.data.fields[1].value }}\nSummary: {{ $('Parse AI Response').item.json.summary }}",
         "otherOptions": {}
       },
       "id": "c82c8f01-df68-495e-b71a-01002e22e41e",
@@ -979,7 +979,7 @@
     "binaryMode": "separate",
     "availableInMCP": false
   },
-  "versionId": "f20a81af-5a9c-4191-ac3b-4f8f5518c938",
+  "versionId": "ddb8c5e2-acbb-40b0-a8fd-4a4d29384cb1",
   "meta": {
     "templateCredsSetupCompleted": true,
     "instanceId": "3822af08f6dca5f866d4ba7819a7997795b25be5a713f54c50f96fb2fa589f60"
